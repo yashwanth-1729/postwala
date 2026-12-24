@@ -1,22 +1,23 @@
 "use client";
 
-import { FilmSlateIcon, InstagramLogoIcon, YoutubeLogoIcon } from "@phosphor-icons/react";
-import { useEffect, useId, useRef, useState } from "react";
-import { Button, Sheet, Toggle } from "@/components/ui";
+import { FilmSlateIcon, PauseIcon, PlayIcon } from "@phosphor-icons/react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { hashtags, MAX_BYTES, MAX_CAPTION, MAX_TITLE, NETWORK_NAME, NETWORKS, problems, type Network, type PostDraft, type SocialAccount, type SocialPost } from "@/lib/social/types";
 import { cn } from "@/lib/utils";
 import type { SocialApi } from "./api";
 import { MADE_WITH_AI } from "./host";
+import { Btn, Cover, Filmstrip, NetworkIcon, Postmark, Stamp } from "./kit";
+import { Footer, PageHead } from "./shell";
 import { fieldValue, nextEvening, whenLabel } from "./time";
-
-export const NETWORK_ICON = { instagram: InstagramLogoIcon, youtube: YoutubeLogoIcon } as const;
 
 type When = "evening" | "now" | "pick";
 type Video = { url: string; durationMs: number; bytes: number; path: string | null };
 
-const FIELD = "w-full rounded-2xl border border-line-strong/60 bg-surface px-4 py-3 text-[16px] leading-relaxed text-ink outline-none placeholder:text-ink-3 focus:border-accent focus:ring-2 focus:ring-accent/25";
-const LABEL = "text-[14px] font-semibold";
-const seconds = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+export const STEPS = 3;
+const TITLES = ["Pick the picture people see first", "What does it say?", "Where does it go, and when?"];
+const FIELD = "w-full rounded-[8px] border-2 border-line bg-surface px-4 py-3 text-[17px] leading-relaxed font-medium text-ink outline-none placeholder:text-ink-3 focus:border-ink";
+const LABEL = "text-[15px] font-bold";
+const lower = (label: string) => label.replace(/^T/, "t");
 
 /** The first line of the caption without hashtags, cut at a word if it is too long for YouTube. */
 function titleFrom(caption: string): string {
@@ -35,7 +36,18 @@ function measure(url: string): Promise<number> {
   });
 }
 
-export function Composer({ api, accounts, post, now, onDone, onCancel }: { api: SocialApi; accounts: SocialAccount[]; post: SocialPost | null; now: number; onDone: (message: string) => void; onCancel?: () => void }) {
+/** One post in three steps. It stays mounted from step to step, so nothing typed is lost on the way back. */
+export function Composer({ api, accounts, post, now, step, onStep, onBack, onClose, onDone }: {
+  api: SocialApi;
+  accounts: SocialAccount[];
+  post: SocialPost | null;
+  now: number;
+  step: number;
+  onStep: (step: number) => void;
+  onBack: () => void;
+  onClose: () => void;
+  onDone: (message: string, draft: boolean) => void;
+}) {
   const [id] = useState(() => post?.id ?? crypto.randomUUID());
   const [video, setVideo] = useState<Video | null>(post?.videoUrl ? { url: post.videoUrl, durationMs: post.durationMs, bytes: post.fileBytes, path: post.filePath } : null);
   const [share, setShare] = useState(0);
@@ -47,18 +59,17 @@ export function Composer({ api, accounts, post, now, onDone, onCancel }: { api: 
   const [coverMs, setCoverMs] = useState(post?.coverMs ?? 0);
   const [madeWithAi, setMadeWithAi] = useState(post?.madeWithAi ?? MADE_WITH_AI);
   const connected = accounts.filter((a) => a.name && !a.needsLogin).map((a) => a.network);
-  const [networks, setNetworks] = useState<Network[]>(post ? post.targets.map((t) => t.network) : connected);
+  const [networks, setNetworks] = useState<Network[]>(post?.targets.length ? post.targets.map((t) => t.network) : connected);
   const evening = nextEvening(new Date(now));
   const [when, setWhen] = useState<When>(post?.publishAt ? "pick" : "evening");
   const [picked, setPicked] = useState(() => fieldValue(post?.publishAt ? new Date(post.publishAt) : evening));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"post" | "draft" | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [over, setOver] = useState(false);
-  const player = useRef<HTMLVideoElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const uploading = useRef<AbortController | null>(null);
-  const ids = { caption: useId(), title: useId(), tags: useId(), cover: useId(), at: useId() };
+  const ids = { caption: useId(), title: useId(), tags: useId(), at: useId() };
 
   useEffect(() => () => uploading.current?.abort(), []);
 
@@ -90,19 +101,35 @@ export function Composer({ api, accounts, post, now, onDone, onCancel }: { api: 
   };
 
   const at = when === "now" ? new Date(now) : when === "evening" ? evening : new Date(picked);
+  const atOk = !Number.isNaN(at.getTime());
   const draft = (publishAt: string | null): PostDraft | null =>
     video?.path
-      ? { id, caption: caption.trim(), title: title.trim(), tags: tags.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean), coverMs, madeWithAi, filePath: video.path, fileBytes: video.bytes, durationMs: video.durationMs, publishAt, networks }
+      ? { id, caption: caption.trim(), title: title.trim().slice(0, MAX_TITLE), tags: tags.split(",").map((t) => t.trim().replace(/^#/, "")).filter(Boolean), coverMs, madeWithAi, filePath: video.path, fileBytes: video.bytes, durationMs: video.durationMs, publishAt, networks }
       : null;
 
-  const check = (): string | null => {
+  const next = () => {
+    const wrong =
+      step === 0
+        ? !video && "Choose a video first."
+        : (caption.length > MAX_CAPTION && `The caption is ${caption.length - MAX_CAPTION} characters too long.`) || (title.length > MAX_TITLE && `The YouTube title is ${title.length - MAX_TITLE} characters too long.`);
+    setError(wrong || null);
+    if (!wrong) onStep(step + 1);
+  };
+
+  const finish = () => {
     const d = draft(null);
-    if (!video) return "Choose a video first.";
-    if (!d) return "Wait for the video to finish uploading.";
     const off = networks.find((n) => !connected.includes(n));
-    if (off) return `Connect ${NETWORK_NAME[off]} first, or switch it off for this post.`;
-    if (when === "pick" && !(at.getTime() > now)) return "Pick a time that is still to come.";
-    return problems(d)[0] ?? null;
+    const wrong = !d
+      ? "Wait for the video to finish uploading."
+      : off
+        ? `Connect ${NETWORK_NAME[off]} first, or switch it off for this post.`
+        : when === "pick" && !(at.getTime() > now)
+          ? "Pick a time that is still to come."
+          : problems(d)[0];
+    setError(wrong ?? null);
+    if (wrong) return;
+    if (when === "now") setAsking(true);
+    else void send("post");
   };
 
   const send = async (kind: "post" | "draft") => {
@@ -112,61 +139,29 @@ export function Composer({ api, accounts, post, now, onDone, onCancel }: { api: 
     setError(null);
     try {
       await api.save(d);
-      onDone(kind === "draft" ? "Saved as a draft." : when === "now" ? "On its way. Instagram takes a few minutes." : `It goes out ${whenLabel(at, new Date(now)).replace(/^T/, "t")}.`);
+      onDone(kind === "draft" ? "Saved as a draft." : when === "now" ? "On its way. Instagram takes a few minutes." : `It goes out ${lower(whenLabel(at, new Date(now)))}.`, kind === "draft");
     } catch (e) {
       setError(e instanceof Error ? e.message : "That did not work. Try again.");
-    } finally {
       setBusy(null);
-      setConfirm(false);
+      setAsking(false);
     }
   };
 
-  const press = () => {
-    const wrong = check();
-    setError(wrong);
-    if (wrong) return;
-    if (when === "now") setConfirm(true);
-    else void send("post");
-  };
-
-  const seek = (ms: number) => {
-    setCoverMs(ms);
-    const v = player.current;
-    if (!v) return;
-    v.pause();
-    v.currentTime = ms / 1000;
-  };
-
-  const tagCount = hashtags(caption).length;
+  // A new post with an uploaded video is work worth keeping. A change to an older one is dropped, and the old one stays.
+  const close = () => (!post && video?.path ? void send("draft") : onClose());
   const names = networks.map((n) => accounts.find((a) => a.network === n)?.name).filter(Boolean).join(" and ");
 
-  return (
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)] sm:gap-7">
-      <div className="mx-auto w-full max-w-[240px]">
+  let body: ReactNode;
+  if (step === 0) {
+    body = (
+      <>
         <input ref={input} type="file" accept="video/mp4,video/quicktime" className="sr-only" tabIndex={-1} aria-label="Video file" onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ""; }} />
         {video ? (
           <>
-            <div className="relative overflow-hidden rounded-3xl bg-ink">
-              <video ref={player} src={post?.coverMs ? `${video.url}#t=${post.coverMs / 1000}` : video.url} playsInline controls preload="metadata" className="aspect-[9/16] w-full object-contain" aria-label="Your video" />
-              {!video.path && (
-                <div className="absolute inset-x-0 bottom-0 bg-ink/80 px-4 py-3 text-surface" role="status">
-                  <p className="text-[13px] font-semibold tabular">Uploading {Math.round(share * 100)}%</p>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface/25">
-                    <div className="h-full origin-left bg-accent transition-transform" style={{ transform: `scaleX(${share})` }} />
-                  </div>
-                </div>
-              )}
-            </div>
-            <label htmlFor={ids.cover} className={cn(LABEL, "mt-4 flex justify-between")}>
-              Cover picture <span className="font-normal text-ink-2 tabular">{seconds(coverMs)}</span>
-            </label>
-            <input id={ids.cover} type="range" min={0} max={video.durationMs} step={33} value={coverMs} onChange={(e) => seek(Number(e.target.value))} className="mt-2 h-8 w-full accent-[var(--accent)]" />
-            <p className="text-[13px] leading-snug text-ink-2">Slide to the picture people see first. Instagram uses this one. YouTube picks its own.</p>
-            {!post && (
-              <button type="button" onClick={() => input.current?.click()} className="mt-1 min-h-11 text-[14px] font-semibold text-accent-text">
-                Choose another video
-              </button>
-            )}
+            <Preview key={video.url} url={video.url} coverMs={coverMs} />
+            <div className="mx-auto mt-6 max-w-[440px]"><Filmstrip url={video.url} durationMs={video.durationMs} value={coverMs} onChange={setCoverMs} /></div>
+            <p className="mx-auto mt-3 max-w-[440px] text-[15px] leading-snug text-ink-2">Slide the red frame. Instagram uses this picture. YouTube picks its own.</p>
+            {!post && <div className="mx-auto max-w-[440px]"><Btn look="text" small className="-ml-4" onClick={() => input.current?.click()}>Choose another video</Btn></div>}
           </>
         ) : (
           <button
@@ -175,110 +170,145 @@ export function Composer({ api, accounts, post, now, onDone, onCancel }: { api: 
             onDragOver={(e) => { e.preventDefault(); setOver(true); }}
             onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files[0]); }}
-            className={cn("grid aspect-[9/12] w-full place-content-center justify-items-center gap-3 rounded-3xl border-2 border-dashed px-6 text-center transition-colors sm:aspect-[9/16]", over ? "border-accent bg-accent-soft" : "border-line-strong bg-surface-2/60 hover:bg-surface-2")}
+            className="mx-auto block rounded-[4px]"
           >
-            <FilmSlateIcon size={36} weight="bold" className="text-accent" aria-hidden />
-            <span className="text-[16px] font-semibold">Choose a video</span>
-            <span className="text-[13px] leading-snug text-ink-2">Standing up (9:16), up to 3 minutes and 50 MB</span>
+            <Stamp width={240}>
+              <span className={cn("grid size-full place-content-center justify-items-center gap-3 px-4 text-center transition-colors", over ? "bg-accent-soft" : "bg-surface-2")}>
+                <FilmSlateIcon size={40} weight="bold" className="text-accent" aria-hidden />
+                <span className="text-[18px] font-bold">Choose a video</span>
+                <span className="text-[14px] leading-snug text-ink-2">Upright, up to 3 minutes and 50 MB</span>
+              </span>
+            </Stamp>
           </button>
         )}
-      </div>
-
-      <div className="min-w-0 space-y-5">
+      </>
+    );
+  } else if (step === 1) {
+    body = (
+      <div className="space-y-6">
         <div>
           <label htmlFor={ids.caption} className={LABEL}>Caption</label>
-          <textarea id={ids.caption} rows={6} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder={"First line people see\n\n#yourtopic"} className={cn(FIELD, "mt-2 resize-y")} />
-          <p className={cn("mt-1 flex justify-between text-[13px] text-ink-2 tabular", caption.length > MAX_CAPTION && "font-semibold text-danger")}>
-            <span>{tagCount} hashtags</span>
-            <span>{caption.length} / {MAX_CAPTION}</span>
+          <textarea id={ids.caption} rows={7} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder={"First line people see\n\n#yourtopic"} className={cn(FIELD, "mt-2 block resize-y")} />
+          <p className={cn("mt-2 flex justify-between text-[14px] text-ink-2 tabular-nums", caption.length > MAX_CAPTION && "font-bold text-danger")}>
+            <span>{hashtags(caption).length} hashtags</span>
+            <span>{caption.length} of 2,200</span>
           </p>
         </div>
-
-        <fieldset>
-          <legend className={LABEL}>Where it goes</legend>
-          <div className="mt-2 grid gap-2">
-            {NETWORKS.map((n) => {
-              const a = accounts.find((x) => x.network === n);
-              const Icon = NETWORK_ICON[n];
-              return (
-                <div key={n} className="flex min-h-14 items-center gap-3 rounded-2xl bg-surface-2/70 px-4">
-                  <Icon size={22} weight="bold" className="shrink-0" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
-                    {NETWORK_NAME[n]} <span className="font-normal text-ink-2">{a?.name && !a.needsLogin ? a.name : "not connected"}</span>
-                  </span>
-                  <Toggle checked={networks.includes(n)} onChange={(on) => setNetworks((all) => (on ? [...all, n] : all.filter((x) => x !== n)))} label={`Post to ${NETWORK_NAME[n]}`} />
-                </div>
-              );
-            })}
-          </div>
-        </fieldset>
-
         {networks.includes("youtube") && (
-          <div className="grid gap-4">
+          <>
             <div>
               <label htmlFor={ids.title} className={LABEL}>YouTube title</label>
-              <input id={ids.title} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Taken from your caption" className={cn(FIELD, "mt-2")} />
-              <p className={cn("mt-1 text-right text-[13px] text-ink-2 tabular", title.length > MAX_TITLE && "font-semibold text-danger")}>{title.length} / {MAX_TITLE}</p>
+              <input id={ids.title} value={title} onChange={(e) => setTitle(e.target.value)} className={cn(FIELD, "mt-2 h-14")} />
+              <p className={cn("mt-2 text-[14px] text-ink-2 tabular-nums", title.length > MAX_TITLE && "font-bold text-danger")}>{ownTitle === null ? "Taken from your first line. Change it if you like." : `${title.length} of ${MAX_TITLE}`}</p>
             </div>
             <div>
-              <label htmlFor={ids.tags} className={LABEL}>YouTube tags <span className="font-normal text-ink-2">with commas between, optional</span></label>
-              <input id={ids.tags} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="comedy, gym" className={cn(FIELD, "mt-2")} />
+              <label htmlFor={ids.tags} className={LABEL}>YouTube tags</label>
+              <input id={ids.tags} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="comedy, gym" className={cn(FIELD, "mt-2 h-14")} />
+              <p className="mt-2 text-[14px] text-ink-2">Optional. Put a comma between them.</p>
+            </div>
+          </>
+        )}
+        <label className="flex min-h-11 items-start gap-3.5">
+          <input type="checkbox" checked={madeWithAi} onChange={(e) => setMadeWithAi(e.target.checked)} className="mt-0.5 size-6 shrink-0 accent-[var(--accent)]" />
+          <span>
+            <span className="text-[16px] font-bold">Made with AI</span>
+            <span className="block text-[14px] leading-snug text-ink-2">Adds the AI label. Both networks ask for it on made-up scenes that look real.</span>
+          </span>
+        </label>
+      </div>
+    );
+  } else {
+    body = (
+      <div className="space-y-6">
+        <div className="space-y-2.5">
+          {NETWORKS.map((n) => {
+            const a = accounts.find((x) => x.network === n);
+            const live = !!a?.name && !a.needsLogin;
+            return (
+              <label key={n} className="flex min-h-16 items-center gap-3.5 rounded-[8px] bg-surface px-4">
+                <NetworkIcon network={n} size={26} />
+                <span className="min-w-0 flex-1 text-[17px] font-bold">
+                  {NETWORK_NAME[n]}
+                  <span className={cn("block truncate text-[14px] font-medium", live ? "text-ink-2" : "text-danger")}>{live ? a.name : "Not connected"}</span>
+                </span>
+                <input type="checkbox" checked={networks.includes(n)} onChange={(e) => setNetworks((all) => (e.target.checked ? [...all, n] : all.filter((x) => x !== n)))} className="size-[26px] accent-[var(--accent)]" aria-label={`Send to ${NETWORK_NAME[n]}`} />
+              </label>
+            );
+          })}
+        </div>
+        <div className="grid grid-cols-3 gap-2.5" role="radiogroup" aria-label="When">
+          {([["evening", "8 PM", whenLabel(evening, new Date(now)).split(",")[0]], ["now", "Now", "Right away"], ["pick", "Other", "Pick a time"]] as const).map(([value, big, small]) => {
+            const on = when === value;
+            return (
+              <button key={value} type="button" role="radio" aria-checked={on} onClick={() => { setWhen(value); setAsking(false); setError(null); }} className={cn("min-h-[76px] rounded-[8px] border-2 px-2 text-[18px] font-bold transition-colors", on ? "border-ink bg-ink text-white" : "border-line bg-surface hover:border-ink")}>
+                {big}
+                <span className={cn("mt-0.5 block text-[14px] font-medium", on ? "text-surface-2" : "text-ink-2")}>{small}</span>
+              </button>
+            );
+          })}
+        </div>
+        {when === "pick" && (
+          <div>
+            <label htmlFor={ids.at} className={LABEL}>Day and time</label>
+            <input id={ids.at} type="datetime-local" value={picked} min={fieldValue(new Date(now))} onChange={(e) => setPicked(e.target.value)} className={cn(FIELD, "mt-2 h-14")} />
+          </div>
+        )}
+        {video && atOk && (
+          <div className="flex items-center gap-1 rounded-[10px] bg-surface p-4 [--mark:var(--surface)]">
+            <Stamp width={96} className="!bg-surface-2"><Cover url={video.url} ms={coverMs} /></Stamp>
+            <div className="min-w-0 flex-1">
+              <Postmark at={at} height={88} className="-ml-6 text-accent" />
+              <p className="mt-2.5 ml-3 text-[16px] leading-snug font-semibold">{networks.length ? `Goes out ${when === "now" ? "right away" : lower(whenLabel(at, new Date(now)))}${networks.length > 1 ? ", on both" : ` on ${NETWORK_NAME[networks[0]]}`}.` : "Choose at least one place."}</p>
             </div>
           </div>
         )}
-
-        <div className="flex items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <p className={LABEL}>Made with AI</p>
-            <p className="text-[13px] leading-snug text-ink-2">Shows the AI label. Both networks ask for it on made-up scenes that look real.</p>
-          </div>
-          <Toggle checked={madeWithAi} onChange={setMadeWithAi} label="Made with AI" />
-        </div>
-
-        <fieldset>
-          <legend className={LABEL}>When</legend>
-          <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label="When">
-            {([["evening", whenLabel(evening, new Date(now)).split(", ")], ["now", ["Now"]], ["pick", ["Other time"]]] as const).map(([value, lines]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={when === value}
-                onClick={() => setWhen(value)}
-                className={cn("min-h-12 rounded-2xl px-2 text-[14px] leading-tight font-semibold transition-colors", when === value ? "bg-ink text-surface" : "bg-surface-2 text-ink hover:bg-surface-3")}
-              >
-                {lines.map((line) => <span key={line} className="block">{line}</span>)}
-              </button>
-            ))}
-          </div>
-          {when === "pick" && (
-            <div className="mt-3">
-              <label htmlFor={ids.at} className="sr-only">Day and time</label>
-              <input id={ids.at} type="datetime-local" value={picked} min={fieldValue(new Date(now))} onChange={(e) => setPicked(e.target.value)} className={FIELD} />
-            </div>
-          )}
-        </fieldset>
-
-        {error && <p role="alert" className="rounded-2xl bg-danger/10 px-4 py-3 text-[14px] font-medium text-danger">{error}</p>}
-
-        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-          <Button size="xl" block onClick={press} loading={busy === "post"} disabled={busy !== null}>
-            {when === "now" ? "Post now" : `Schedule for ${Number.isNaN(at.getTime()) ? "…" : whenLabel(at, new Date(now)).replace(/^T/, "t")}`}
-          </Button>
-          <Button size="xl" variant="secondary" onClick={() => void send("draft")} loading={busy === "draft"} disabled={busy !== null || !video?.path}>
-            Save draft
-          </Button>
-        </div>
-        {onCancel && <button type="button" onClick={onCancel} className="min-h-11 text-[14px] font-semibold text-ink-2 hover:text-ink">Close without changes</button>}
       </div>
+    );
+  }
 
-      <Sheet open={confirm} onClose={() => setConfirm(false)} title="Post this now?">
-        <p className="text-[16px] leading-relaxed text-ink-2">It goes public on {names}. It cannot be taken back from here.</p>
-        <div className="mt-5 grid grid-cols-2 gap-2">
-          <Button size="lg" variant="secondary" onClick={() => setConfirm(false)}>Not yet</Button>
-          <Button size="lg" onClick={() => void send("post")} loading={busy === "post"}>Post now</Button>
-        </div>
-      </Sheet>
+  return (
+    <>
+      <PageHead title={step === 0 && !video ? "Choose your video" : TITLES[step]} onBack={step > 0 ? onBack : undefined} onClose={close} closing={busy === "draft"} step={step} />
+      <div className="mx-auto w-full max-w-[560px] px-5 pt-6 pb-44">{body}</div>
+      <Footer>
+        {error && <p role="alert" className="mb-3 text-[15px] font-bold text-danger">{error}</p>}
+        {video && !video.path && (
+          <div className="mb-3" role="status">
+            <p className="text-[14px] font-bold tabular-nums">Uploading, {Math.round(share * 100)}%</p>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line"><div className="h-full origin-left bg-[var(--blue)] transition-transform" style={{ transform: `scaleX(${share})` }} /></div>
+          </div>
+        )}
+        {asking ? (
+          <>
+            <p className="mb-3 text-[16px] leading-snug font-semibold">This goes public on {names} right away. It cannot be taken back from here.</p>
+            <div className="grid grid-cols-2 gap-2.5"><Btn look="line" onClick={() => setAsking(false)}>Not yet</Btn><Btn busy={busy === "post"} onClick={() => void send("post")}>Yes, post it</Btn></div>
+          </>
+        ) : step < STEPS - 1 ? (
+          <Btn className="w-full" onClick={next}>{step === 0 ? "Next: the words" : "Next: when and where"}</Btn>
+        ) : (
+          <div className="grid grid-cols-[1fr_auto] gap-2.5"><Btn busy={busy === "post"} disabled={busy !== null} onClick={finish}>{when === "now" ? "Post now" : "Schedule it"}</Btn><Btn look="line" busy={busy === "draft"} disabled={busy !== null || !video?.path} onClick={() => void send("draft")}>Draft</Btn></div>
+        )}
+      </Footer>
+    </>
+  );
+}
+
+function Preview({ url, coverMs }: { url: string; coverMs: number }) {
+  const v = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!v.current) return;
+    v.current.pause();
+    v.current.currentTime = Math.max(0.03, coverMs / 1000);
+  }, [coverMs]);
+  return (
+    <div className="relative mx-auto w-fit">
+      <Stamp width={204}>
+        <video ref={v} src={url} playsInline preload="auto" className="size-full object-cover" aria-label="Your video" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { if (v.current) v.current.currentTime = coverMs / 1000; }} />
+      </Stamp>
+      <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={() => { const el = v.current; if (el) void (playing ? el.pause() : el.play().catch(() => {})); }} className="absolute right-6 bottom-6 grid size-12 place-items-center rounded-full bg-ink text-white">
+        {playing ? <PauseIcon size={20} weight="fill" aria-hidden /> : <PlayIcon size={20} weight="fill" aria-hidden />}
+      </button>
     </div>
   );
 }

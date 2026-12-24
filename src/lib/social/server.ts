@@ -166,6 +166,7 @@ async function tellOwner(network: Network, note: string): Promise<void> {
 export async function dailyUpkeep(): Promise<void> {
   const sb = db();
   await renewInstagram(sb).catch(() => console.warn("[social] could not renew the Instagram token"));
+  await clearLeftovers(sb).catch(() => console.warn("[social] could not clear leftover videos"));
   const { data } = await sb.from("social_posts").select("id, file_path, social_targets(status, posted_at)").is("file_removed_at", null).not("publish_at", "is", null);
   const old = Date.now() - 7 * DAY;
   const done = ((data ?? []) as { id: string; file_path: string; social_targets: { status: string; posted_at: string | null }[] }[]).filter(
@@ -174,6 +175,17 @@ export async function dailyUpkeep(): Promise<void> {
   if (!done.length) return;
   const { error } = await sb.storage.from(BUCKET).remove(done.map((p) => p.file_path));
   if (!error) await sb.from("social_posts").update({ file_removed_at: new Date().toISOString() }).in("id", done.map((p) => p.id));
+}
+
+/** Videos that were uploaded but never saved with a post, once they are a day old. */
+async function clearLeftovers(sb: SupabaseClient): Promise<void> {
+  const files = ok(await sb.storage.from(BUCKET).list("", { limit: 1000, sortBy: { column: "created_at", order: "asc" } }));
+  const old = files.filter((f) => f.created_at && Date.now() - Date.parse(f.created_at) > DAY).map((f) => f.name);
+  if (!old.length) return;
+  const rows = ok(await sb.from("social_posts").select("file_path").in("file_path", old)) as { file_path: string }[];
+  const kept = new Set(rows.map((r) => r.file_path));
+  const leftover = old.filter((name) => !kept.has(name));
+  if (leftover.length) await sb.storage.from(BUCKET).remove(leftover);
 }
 
 async function renewInstagram(sb: SupabaseClient): Promise<void> {

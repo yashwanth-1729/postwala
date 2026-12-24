@@ -25,3 +25,11 @@ export function fieldValue(at: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}`;
 }
+
+/** The two lines inside a postmark: "8 PM" and "25 DEC". */
+export function markTime(at: Date): { time: string; day: string } {
+  return {
+    time: at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase().replace(":00", ""),
+    day: at.toLocaleDateString("en-GB", { day: "numeric", month: "short" }).toUpperCase().replace("SEPT", "SEP"),
+  };
+}

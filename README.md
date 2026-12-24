@@ -2,13 +2,14 @@
 
 Post one video to Instagram Reels and YouTube Shorts, now or at a set time. You run it yourself, on free plans.
 
-![Postwala on a phone: choosing the video and cover, writing the caption, and the list of what is going out](docs/screens.png)
+![Postwala on a phone. Every video is a stamp, with a postmark for the time it goes out](docs/screens.png)
 
 Scheduling apps count your posts and charge when you go over. Instagram and YouTube let you post straight to your own accounts for free. Postwala is the screen and the clock for that.
 
 - One video goes to both networks, with a cover picture, caption, title and tags.
 - Post now, at 8 PM with one tap, or at any time you pick.
-- Drafts, and a change of mind before a post starts going out.
+- Drafts, and a change of mind before a post starts going out. Close a new post half way and it waits as a draft.
+- Add it to your phone's home screen and it opens like an app.
 - Views, likes and comments in one list.
 - A failed post tries again by itself, then tells you why it stopped.
 - Your videos and logins stay in your own database.
@@ -84,7 +85,7 @@ YouTube picks its own cover for Shorts. Videos are deleted from the store a week
 
 ## Put it inside your own app
 
-The tool is three folders: `src/lib/social`, `src/components/social` and `src/app/api/social`. Everything about the app around them is in the two `host.ts` files. Copy the folders, rewrite those two files for your own login, and run `supabase/schema.sql`.
+The tool is three folders: `src/lib/social`, `src/components/social` and `src/app/api/social`. Everything about the app around them is in the two `host.ts` files, and its colours stay inside `postwala.css`. It uses Tailwind, with the colour names from `src/app/globals.css`. Copy the folders, rewrite those two files for your own login, and run `supabase/schema.sql`.
 
 ## Help out
 

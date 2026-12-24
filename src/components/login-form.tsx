@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Button } from "@/components/ui";
+import { Btn } from "@/components/social/kit";
+import { Frame } from "@/components/social/shell";
 
 export function LoginForm() {
   const router = useRouter();
@@ -28,15 +29,15 @@ export function LoginForm() {
   };
 
   return (
-    <main className="grid min-h-[100dvh] place-items-center px-5 py-10">
-      <form onSubmit={(e) => void submit(e)} className="w-full max-w-sm">
-        <h1 className="font-display text-[40px]">Postwala</h1>
+    <Frame>
+      <form onSubmit={(e) => void submit(e)} className="mx-auto w-full max-w-[420px] px-5 pt-[14vh] pb-10">
+        <h1 className="pw-display text-[40px]">Postwala</h1>
         <p className="mt-2 text-[16px] text-ink-2">Log in to post.</p>
-        <label htmlFor="password" className="mt-8 block text-[14px] font-semibold">Password</label>
-        <input id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="mt-2 h-14 w-full rounded-2xl border border-line-strong/60 bg-surface px-4 text-[17px] outline-none focus:border-accent focus:ring-2 focus:ring-accent/25" />
+        <label htmlFor="password" className="mt-8 block text-[15px] font-bold">Password</label>
+        <input id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="mt-2 h-14 w-full rounded-[8px] border-2 border-line bg-surface px-4 text-[17px] outline-none focus:border-ink" />
         {error && <p role="alert" className="mt-3 text-[15px] font-medium text-danger">{error}</p>}
-        <Button type="submit" size="xl" block className="mt-5" loading={busy}>Log in</Button>
+        <Btn type="submit" className="mt-5 w-full" busy={busy}>Log in</Btn>
       </form>
-    </main>
+    </Frame>
   );
 }

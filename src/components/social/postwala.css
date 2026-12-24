@@ -1,0 +1,47 @@
+/* Postwala's look, held inside .pw so it can sit in another app without touching it.
+   Every reel is a stamp: the cover in a white perforated frame, with a postmark for its time. */
+.pw {
+  --bg: #e6ebf1;
+  --surface: #ffffff;
+  --surface-2: #dce7f6;
+  --surface-3: #c3cdda;
+  --ink: #14213a;
+  --ink-2: #4a5872;
+  --ink-3: #5b6881;
+  --line: #c3cdda;
+  --line-strong: #8492a8;
+  --accent: #c8231a;
+  --accent-ink: #ffffff;
+  --accent-text: #b01d15;
+  --accent-soft: #fbe3e0;
+  --blue: #1d4f9c;
+  --danger: #b01d15;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-postwala), Archivo, Arial, sans-serif;
+  color-scheme: light;
+}
+.pw :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+.pw-blue :focus-visible, .pw-blue:focus-visible { outline-color: var(--ink); }
+.pw-display { font-weight: 800; font-stretch: 118%; letter-spacing: -0.02em; line-height: 1.12; text-wrap: balance; }
+.pw-airmail { height: 10px; background: repeating-linear-gradient(-45deg, var(--accent) 0 14px, #fff 14px 28px, var(--blue) 28px 42px, #fff 42px 56px); }
+
+/* The holes sit on the edge itself, 12px apart, so a stamp's width and height are always a multiple of 12. */
+.pw-stamp {
+  --holes: linear-gradient(#000 0 0) center / calc(100% - 9px) calc(100% - 9px) no-repeat, radial-gradient(circle, transparent 3.6px, #000 4px) -6px -6px / 12px 12px;
+  box-sizing: border-box;
+  flex: none;
+  background: #fff;
+  -webkit-mask: var(--holes);
+  mask: var(--holes);
+}
+.pw-strip { position: relative; }
+.pw-strip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.pw-strip:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 3px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pw-page { animation: pw-page 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .pw-mark { animation: pw-mark 260ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+  @keyframes pw-page { from { opacity: 0.4; transform: translateY(8px); } }
+  @keyframes pw-mark { from { opacity: 0; transform: rotate(-10deg) scale(1.5); } }
+}
