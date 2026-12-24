@@ -192,7 +192,7 @@ commit;
 -- the vault and that one request: nobody has to copy it anywhere.
 
 create extension if not exists pg_cron with schema pg_catalog;
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 
 -- Videos wait here until they are posted. Private: only signed links that expire can open them. 50 MB is the free plan's limit.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
