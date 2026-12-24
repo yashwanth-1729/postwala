@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+build/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+.vercel
+.DS_Store
+
+# Secrets never go into git. .env.example has the names only.
+.env
+.env.*
+!.env.example
