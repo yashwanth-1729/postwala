@@ -16,7 +16,7 @@ export class NetworkFailure extends Error {
 
 export type Fetch = typeof fetch;
 
-/** Never put the address in an error: Instagram's carries the token. */
+/** Never put the address in an error: Meta's carries the token. */
 export async function send(fetcher: Fetch, url: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
   const { timeoutMs = 25_000, ...rest } = init;
   try {
@@ -37,4 +37,4 @@ export async function jsonOf(res: Response): Promise<Record<string, unknown>> {
 
 /** Anything the network says is shown to the owner, so keep it short and free of tokens. */
 export const plain = (text: unknown, fallback: string): string =>
-  typeof text === "string" && text.trim() ? text.replace(/(access_token|token|code)=[^\s&]+/gi, "$1=…").replace(/\s+/g, " ").slice(0, 240) : fallback;
+  typeof text === "string" && text.trim() ? text.replace(/(access_token|client_secret|token|code)=[^\s&]+/gi, "$1=…").replace(/\s+/g, " ").slice(0, 240) : fallback;

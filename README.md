@@ -44,7 +44,7 @@ You need a free [Supabase](https://supabase.com) project and somewhere to run a 
    | `OWNER_PASSWORD` | What you log in with, 12 characters or more |
 
    Deploy, then open the site. If something is missing, it tells you what.
-3. **Instagram.** Follow [docs/instagram.md](docs/instagram.md) and add its two keys.
+3. **Instagram.** Follow [docs/instagram.md](docs/instagram.md) and add its three keys.
 4. **YouTube.** Follow [docs/youtube.md](docs/youtube.md) and add its two keys.
 5. Deploy again, log in, and press **Connect** on each network. Check that the names shown are yours.
 

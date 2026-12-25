@@ -44,9 +44,13 @@ interface AccountRow {
   refreshed_at: string;
 }
 
-export function appFor(network: Network): { id: string; secret: string } | null {
-  const [id, secret] = network === "instagram" ? [env("INSTAGRAM_APP_ID"), env("INSTAGRAM_APP_SECRET")] : [env("YOUTUBE_CLIENT_ID"), env("YOUTUBE_CLIENT_SECRET")];
-  return id && secret && canSeal() ? { id, secret } : null;
+/** `config` is only used by Meta. */
+export function appFor(network: Network): { id: string; secret: string; config: string } | null {
+  const app =
+    network === "instagram"
+      ? { id: env("META_APP_ID"), secret: env("META_APP_SECRET"), config: env("META_CONFIG_ID") }
+      : { id: env("YOUTUBE_CLIENT_ID"), secret: env("YOUTUBE_CLIENT_SECRET"), config: "" };
+  return app.id && app.secret && (network !== "instagram" || app.config) && canSeal() ? app : null;
 }
 
 const redirectUri = (network: Network) => `${host.siteUrl()}/api/social/callback/${network}`;
@@ -65,7 +69,7 @@ export function beginConnect(network: Network, userId: string): { url: string; c
   const app = appFor(network);
   if (!app) return null;
   const nonce = crypto.randomUUID();
-  const url = (network === "instagram" ? instagram : youtube).authorizeUrl(app.id, redirectUri(network), nonce);
+  const url = network === "instagram" ? instagram.authorizeUrl(app, redirectUri(network), nonce) : youtube.authorizeUrl(app.id, redirectUri(network), nonce);
   const value = seal({ userId, network, nonce, until: Date.now() + STATE_MS } satisfies State, "state");
   return { url, cookie: `${STATE_COOKIE}=${value}; Path=/api/social/callback; HttpOnly; ${host.siteUrl().startsWith("https:") ? "Secure; " : ""}SameSite=Lax; Max-Age=${STATE_MS / 1000}` };
 }
@@ -162,10 +166,9 @@ async function tellOwner(network: Network, note: string): Promise<void> {
   }).catch(() => undefined);
 }
 
-/** Once a day: renew Instagram's 60-day token in good time, and clear videos that went out over a week ago. */
+/** Once a day: clear videos that went out over a week ago, and uploads nobody saved. */
 export async function dailyUpkeep(): Promise<void> {
   const sb = db();
-  await renewInstagram(sb).catch(() => console.warn("[social] could not renew the Instagram token"));
   await clearLeftovers(sb).catch(() => console.warn("[social] could not clear leftover videos"));
   const { data } = await sb.from("social_posts").select("id, file_path, social_targets(status, posted_at)").is("file_removed_at", null).not("publish_at", "is", null);
   const old = Date.now() - 7 * DAY;
@@ -186,14 +189,6 @@ async function clearLeftovers(sb: SupabaseClient): Promise<void> {
   const kept = new Set(rows.map((r) => r.file_path));
   const leftover = old.filter((name) => !kept.has(name));
   if (leftover.length) await sb.storage.from(BUCKET).remove(leftover);
-}
-
-async function renewInstagram(sb: SupabaseClient): Promise<void> {
-  const { row, token } = await account(sb, "instagram");
-  const left = Date.parse(row.expires_at ?? "") - Date.now();
-  if (!(left < 30 * DAY) || Date.now() - Date.parse(row.refreshed_at) < DAY) return;
-  const next = await instagram.refresh(fetch, token, Date.now());
-  ok(await sb.from("social_accounts").update({ sealed: seal(next.token, purpose("instagram")), expires_at: next.expiresAt, refreshed_at: new Date().toISOString() }).eq("network", "instagram").select("network"));
 }
 
 // ---------------------------------------------------------------------------

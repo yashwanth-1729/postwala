@@ -1,10 +1,9 @@
-// Server-only: Instagram API with Instagram Login (graph.instagram.com). One professional account, owned by the app's owner, so
-// Standard Access is enough. https://developers.facebook.com/documentation/instagram-platform/content-publishing
+// Server-only: Instagram API with Unified Login (graph.facebook.com), the only one Meta gives new apps since October 2026.
+// One professional account, owned by the app's owner, so Standard Access is enough.
+// https://developers.facebook.com/documentation/instagram-platform/content-publishing
 import { jsonOf, NetworkFailure, plain, send, type Fetch } from "./http";
 
-const GRAPH = "https://graph.instagram.com";
-const API = `${GRAPH}/v27.0`;
-export const INSTAGRAM_SCOPES = ["instagram_business_basic", "instagram_business_content_publish", "instagram_business_manage_insights"];
+const API = "https://graph.facebook.com/v27.0";
 
 export interface InstagramToken {
   accessToken: string;
@@ -26,8 +25,15 @@ const query = (params: Record<string, string>) => new URLSearchParams(params).to
 const form = (params: Record<string, string>): RequestInit => ({ method: "POST", body: new URLSearchParams(params) });
 const text = (v: unknown): string => (typeof v === "string" || typeof v === "number" ? String(v) : "");
 
-export function authorizeUrl(appId: string, redirectUri: string, state: string): string {
-  return `https://www.instagram.com/oauth/authorize?${query({ client_id: appId, redirect_uri: redirectUri, response_type: "code", scope: INSTAGRAM_SCOPES.join(","), state })}`;
+/** `config` is the login configuration made in Meta's dashboard. It holds the permissions, so they are not listed here. */
+export interface MetaApp {
+  id: string;
+  secret: string;
+  config: string;
+}
+
+export function authorizeUrl(app: MetaApp, redirectUri: string, state: string): string {
+  return `https://www.facebook.com/dialog/oauth?${query({ client_id: app.id, config_id: app.config, redirect_uri: redirectUri, response_type: "code", prompt: "login", state })}`;
 }
 
 export interface Connected<T> {
@@ -37,33 +43,21 @@ export interface Connected<T> {
   expiresAt: string | null;
 }
 
-const inSeconds = (seconds: unknown, now: number) => new Date(now + (Number(seconds) || 0) * 1000).toISOString();
-
-/** Trades the one-time code for a 60-day token, and reads whose account it is. */
-export async function connect(fetcher: Fetch, app: { id: string; secret: string }, code: string, redirectUri: string, now: number): Promise<Connected<InstagramToken>> {
-  const first = await call(
-    fetcher,
-    "https://api.instagram.com/oauth/access_token",
-    form({ client_id: app.id, client_secret: app.secret, grant_type: "authorization_code", redirect_uri: redirectUri, code: code.replace(/#_$/, "") }),
-  );
-  const short = text(first.access_token) || text(((first.data as Record<string, unknown>[] | undefined) ?? [])[0]?.access_token);
-  if (!short) throw new NetworkFailure("fatal", "Instagram did not give access.");
-  const long = await call(fetcher, `${GRAPH}/access_token?${query({ grant_type: "ig_exchange_token", client_secret: app.secret, access_token: short })}`);
-  const accessToken = text(long.access_token);
-  if (!accessToken) throw new NetworkFailure("fatal", "Instagram did not give a lasting token.");
-  const answer = await call(fetcher, `${API}/me?${query({ fields: "user_id,username", access_token: accessToken })}`);
-  const me = ((answer.data as Record<string, unknown>[] | undefined) ?? [])[0] ?? answer;
-  const externalId = text(me.user_id);
-  if (!externalId) throw new NetworkFailure("fatal", "Instagram did not say which account this is.");
-  return { externalId, name: `@${text(me.username)}`, token: { accessToken }, expiresAt: inSeconds(long.expires_in, now) };
-}
-
-/** Another 60 days. Only works while the token is alive and at least a day old. */
-export async function refresh(fetcher: Fetch, token: InstagramToken, now: number): Promise<{ token: InstagramToken; expiresAt: string }> {
-  const r = await call(fetcher, `${GRAPH}/refresh_access_token?${query({ grant_type: "ig_refresh_token", access_token: token.accessToken })}`);
+/** Trades the one-time code for a token that belongs to the owner's business portfolio, and reads which account it is for. */
+export async function connect(fetcher: Fetch, app: MetaApp, code: string, redirectUri: string, now: number): Promise<Connected<InstagramToken>> {
+  const r = await call(fetcher, `${API}/oauth/access_token?${query({ client_id: app.id, client_secret: app.secret, redirect_uri: redirectUri, code: code.replace(/#_$/, "") })}`);
   const accessToken = text(r.access_token);
-  if (!accessToken) throw new NetworkFailure("retry", "Instagram did not renew the token.");
-  return { token: { accessToken }, expiresAt: inSeconds(r.expires_in, now) };
+  if (!accessToken) throw new NetworkFailure("fatal", "Meta did not give access.");
+  const answer = await call(fetcher, `${API}/me/assigned_instagram_accounts?${query({ fields: "id,username", access_token: accessToken })}`);
+  const accounts = (answer.data as Record<string, unknown>[] | undefined) ?? [];
+  if (!accounts.length) throw new NetworkFailure("fatal", "No Instagram account was shared. Connect again and choose your account on Meta's screen.");
+  // Guessing here could put a post on the wrong account.
+  if (accounts.length > 1) throw new NetworkFailure("fatal", "More than one Instagram account was shared. Connect again and choose only one.");
+  const externalId = text(accounts[0].id);
+  if (!externalId) throw new NetworkFailure("fatal", "Meta did not say which account this is.");
+  // With "Never" chosen in the login configuration there is no end date.
+  const seconds = Number(r.expires_in) || 0;
+  return { externalId, name: `@${text(accounts[0].username)}`, token: { accessToken }, expiresAt: seconds ? new Date(now + seconds * 1000).toISOString() : null };
 }
 
 /** Hands Instagram the video. Nothing is public yet. */

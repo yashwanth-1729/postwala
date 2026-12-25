@@ -16,8 +16,9 @@ vi.mock("../host", () => ({
 
 beforeEach(() => {
   vi.stubEnv("TEST_KEY", "ab".repeat(32));
-  vi.stubEnv("INSTAGRAM_APP_ID", "11");
-  vi.stubEnv("INSTAGRAM_APP_SECRET", "s");
+  vi.stubEnv("META_APP_ID", "11");
+  vi.stubEnv("META_APP_SECRET", "s");
+  vi.stubEnv("META_CONFIG_ID", "77");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -59,6 +60,7 @@ describe("the way back from Instagram and Google", () => {
     const nonce = url.searchParams.get("state");
     const cookie = start.cookie.slice(STATE_COOKIE.length + 1).split(";")[0];
     expect(url.searchParams.get("redirect_uri")).toBe("https://site.example/api/social/callback/instagram");
+    expect(url.searchParams.get("config_id")).toBe("77");
     expect(start.cookie).toMatch(/HttpOnly; Secure; SameSite=Lax/);
     expect(connectStartedBy(cookie, "instagram", nonce)).toBe("owner");
     expect(connectStartedBy(cookie, "youtube", nonce)).toBeNull();
@@ -69,17 +71,27 @@ describe("the way back from Instagram and Google", () => {
     expect(connectStartedBy(cookie, "instagram", nonce)).toBeNull();
     // Without keys there is nothing to connect to.
     expect(beginConnect("youtube", "owner")).toBeNull();
+    vi.stubEnv("META_CONFIG_ID", "");
+    expect(beginConnect("instagram", "owner")).toBeNull();
   });
 
-  it("trades Instagram's code for a 60-day token and reads the account", async () => {
-    const { fetcher, asked } = replies([
-      [/api\.instagram\.com/, { data: [{ access_token: "short" }] }],
-      [/graph\.instagram\.com\/access_token/, { access_token: "long", expires_in: 5184000 }],
-      [/\/me\?/, { data: [{ user_id: "178", username: "your.name" }] }],
-    ]);
-    const c = await instagram.connect(fetcher, { id: "11", secret: "s" }, "abc#_", "https://x/y", 0);
-    expect(c).toEqual({ externalId: "178", name: "@your.name", token: { accessToken: "long" }, expiresAt: new Date(5184000_000).toISOString() });
-    expect(new URLSearchParams(asked[0].body).get("code")).toBe("abc");
+  describe("Meta's code", () => {
+    const app = { id: "11", secret: "s", config: "77" };
+    const meta = (accounts: unknown[], token: object = { access_token: "long" }) => replies([[/oauth\/access_token/, token], [/assigned_instagram_accounts/, { data: accounts }]]);
+    it("becomes a lasting token for the one account that was shared", async () => {
+      const { fetcher, asked } = meta([{ id: "178", username: "your.name" }]);
+      expect(await instagram.connect(fetcher, app, "abc#_", "https://x/y", 0)).toEqual({ externalId: "178", name: "@your.name", token: { accessToken: "long" }, expiresAt: null });
+      const first = new URL(asked[0].url).searchParams;
+      expect([first.get("code"), first.get("redirect_uri")]).toEqual(["abc", "https://x/y"]);
+    });
+    it("keeps the end date when the login has one", async () => {
+      const c = await instagram.connect(meta([{ id: "178", username: "a" }], { access_token: "long", expires_in: 5184000 }).fetcher, app, "c", "u", 0);
+      expect(c.expiresAt).toBe(new Date(5184000_000).toISOString());
+    });
+    it("never guesses between accounts", async () => {
+      await expect(instagram.connect(meta([]).fetcher, app, "c", "u", 0)).rejects.toThrow(/No Instagram account/);
+      await expect(instagram.connect(meta([{ id: "1" }, { id: "2" }]).fetcher, app, "c", "u", 0)).rejects.toThrow(/choose only one/);
+    });
   });
 
   it("refuses Google access with a box left unticked, and an account without a channel", async () => {

@@ -1,22 +1,30 @@
 # Connect Instagram
 
-About ten minutes. You need an Instagram **professional** account (Business or Creator) and a Facebook login for Meta's developer site.
+About fifteen minutes. You need an Instagram **professional** account (Business or Creator) and a Facebook login for Meta's developer site.
+
+Since October 2026 Meta gives new apps only one way in, called **Unified Login**. It needs a **business portfolio**. That is a free folder at Meta for your business. You do not have to verify a company.
 
 Meta moves these menus around. If a name is different, look for the closest one, and tell us in an issue.
 
-1. Open [developers.facebook.com/apps](https://developers.facebook.com/apps) and press **Create App**. Choose **Other**, then **Business**. Any name works.
-2. Find **Instagram** in the list and press **Set up**. You land on **API setup with Instagram login**.
-3. Under **Generate access tokens**, press **Add account** and log in to the Instagram account you post from. You can ignore the token it shows.
-4. Under **Set up Instagram business login**, press **Set up** and add your address:
+1. Open [developers.facebook.com/apps](https://developers.facebook.com/apps) and press **Create App**. Any name works. As the use case, choose **Manage messaging & content on Instagram**.
+2. Open **Use cases**, press **Customize**, then **API setup with Unified login**. Press **Business portfolio** and choose yours, or create one. You can press **Verify later**.
+3. Open **Permissions and features** and press **Add** on these three only:
+   - `instagram_basic`
+   - `instagram_content_publish`
+   - `instagram_manage_insights`
+4. In the menu on the left, open **Facebook Login for Business**, **Configurations**, and press **Create configuration**:
+   - Access token: **System-user access token**, and **Never** for when it ends.
+   - Assets: **Instagram accounts**, and tick **Asset Required**.
+   - Permissions: the three from step 3.
+
+   Making it yourself matters. Meta's ready-made one also asks for your messages, comments and ads, and Postwala needs none of them.
+5. Go back to **API setup with Unified login**. Your configuration is selected. Under **Redirect URL**, add your address and press **Save**:
 
    ```text
    https://YOUR-SITE/api/social/callback/instagram
    ```
 
-   If it asks for a deauthorize address and a data deletion address, use your site's address for both.
-5. Open **Business login settings**. Copy **Instagram App ID** into `INSTAGRAM_APP_ID` and **Instagram app secret** into `INSTAGRAM_APP_SECRET`. These are not the app ID and secret at the top of Meta's dashboard.
-6. Deploy again, then press **Connect** in Postwala.
+6. Copy the **Configuration ID** into `META_CONFIG_ID`. Under **App settings**, **Basic**, copy the **App ID** into `META_APP_ID` and the **App secret** into `META_APP_SECRET`.
+7. Deploy again, then press **Connect** in Postwala. Choose your portfolio and **one** Instagram account.
 
 You should not need Meta's app review: their pages say Standard Access is enough when an app only serves accounts you own or manage.
-
-The login lasts 60 days. Postwala renews it by itself once 30 days are left.

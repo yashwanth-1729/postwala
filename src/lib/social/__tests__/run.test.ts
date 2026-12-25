@@ -38,7 +38,7 @@ class World {
     const form = init.body instanceof URLSearchParams ? init.body : u.searchParams;
     this.asked.push({ url, form });
     const path = u.pathname;
-    if (u.host === "graph.instagram.com") {
+    if (u.host === "graph.facebook.com") {
       if (path.endsWith("/media_publish")) {
         const c = this.containers.get(form.get("creation_id")!)!;
         if (c.state === "PUBLISHED") return Response.json({ error: { message: "Already published", code: 9007 } }, { status: 400 });
